@@ -1,0 +1,113 @@
+/*
+   Light cone geometry based on:
+   https://github.com/Kellsonphilips/CSS-HTML-Lamp-Animation
+   MIT License, Copyright (c) 2022 Orji Philip.
+*/
+
+* {
+    box-sizing: border-box;
+}
+
+:root {
+    --light-rgb: 255, 239, 200;
+    --emission: 0;
+    --floor-emission: 0;
+    --product-opacity: 0.72;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: transparent;
+}
+
+.stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    isolation: isolate;
+}
+
+.lamp-product {
+    position: absolute;
+    z-index: 3;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: var(--product-opacity);
+    filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.12));
+}
+
+/* This is the existing source project's light shape. It is anchored below
+   the real lamp head instead of being drawn as a free-floating Swift shape. */
+.lamp-light.open {
+    position: absolute;
+    z-index: 1;
+    left: 28%;
+    top: 35%;
+    width: 66%;
+    height: 48%;
+    clip-path: polygon(5% 0, 88% 0, 100% 100%, 0 100%);
+    background:
+        radial-gradient(
+            ellipse at 48% 0%,
+            rgba(var(--light-rgb), 0.88) 0%,
+            rgba(var(--light-rgb), 0.42) 28%,
+            rgba(var(--light-rgb), 0.14) 58%,
+            rgba(var(--light-rgb), 0) 84%
+        );
+    opacity: calc(var(--emission) * 0.82);
+    filter: blur(15px);
+    transform: rotate(-8.2deg);
+    transform-origin: 0 0;
+    transition: opacity 180ms ease, filter 180ms ease, background 180ms ease;
+}
+
+.lamp-source {
+    position: absolute;
+    z-index: 2;
+    left: 31%;
+    top: 35%;
+    width: 53.5%;
+    height: 1.7%;
+    border-radius: 999px;
+    background: rgba(var(--light-rgb), 0.98);
+    box-shadow:
+        0 0 5px rgba(var(--light-rgb), 0.96),
+        0 0 14px rgba(var(--light-rgb), 0.72),
+        0 0 28px rgba(var(--light-rgb), 0.38);
+    opacity: var(--emission);
+    transform: rotate(-8.2deg);
+    transform-origin: 0 50%;
+    transition: opacity 180ms ease, background 180ms ease, box-shadow 180ms ease;
+}
+
+.lamp-floor-light {
+    position: absolute;
+    z-index: 0;
+    left: 29%;
+    bottom: 13%;
+    width: 62%;
+    height: 7%;
+    border-radius: 50%;
+    background: rgba(var(--light-rgb), 0.46);
+    filter: blur(24px);
+    opacity: calc(var(--floor-emission) * 0.52);
+    transform: rotate(-1deg);
+    transition: opacity 180ms ease, background 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lamp-light.open,
+    .lamp-source,
+    .lamp-floor-light,
+    .lamp-product {
+        transition: none;
+    }
+}

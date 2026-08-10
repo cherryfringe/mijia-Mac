@@ -43,7 +43,8 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            selectedID = model.selectedDeviceID
+            selectedID = model.selectedDeviceID ?? model.visibleDevices.first?.id
+            model.selectedDeviceID = selectedID
         }
         .onChange(of: selectedID) { _, newValue in
             model.selectedDeviceID = newValue
@@ -56,6 +57,9 @@ struct ContentView: View {
                 selectedID = newValue
             }
         }
+        .onChange(of: model.devices) { _, _ in
+            reconcileSelection()
+        }
         .sheet(isPresented: $showCloudLogin) {
             CloudLoginView()
                 .environmentObject(model)
@@ -63,6 +67,30 @@ struct ContentView: View {
         .sheet(isPresented: $showDeviceSettings) {
             DeviceConfigurationSheet()
                 .environmentObject(model)
+        }
+    }
+
+    private func reconcileSelection() {
+        let availableIDs = model.visibleDevices.map(\.id)
+        guard let firstID = availableIDs.first else {
+            if selectedID != nil || model.selectedDeviceID != nil {
+                selectedID = nil
+                model.selectedDeviceID = nil
+            }
+            return
+        }
+
+        if let selectedID, availableIDs.contains(selectedID) {
+            return
+        }
+
+        let replacement = model.selectedDeviceID.flatMap { id in
+            availableIDs.contains(id) ? id : nil
+        } ?? firstID
+        if selectedID != replacement {
+            selectedID = replacement
+        } else if model.selectedDeviceID != replacement {
+            model.selectedDeviceID = replacement
         }
     }
 }

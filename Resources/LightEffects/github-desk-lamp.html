@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Desk lamp light effect</title>
+    <link rel="stylesheet" href="github-desk-lamp.css">
+</head>
+<body>
+    <main class="stage" aria-label="台灯灯光预览">
+        <!-- The product photo stays in one layer with the source light cone so
+             the beam cannot drift away from the lamp head. -->
+        <div class="lamp-light open" aria-hidden="true"></div>
+        <div class="lamp-source" aria-hidden="true"></div>
+        <div class="lamp-floor-light" aria-hidden="true"></div>
+        <img class="lamp-product" src="../mijia-desk-lamp-transparent.png" alt="">
+    </main>
+
+    <script>
+        // The visual geometry is based on the MIT-licensed
+        // CSS-HTML-Lamp-Animation project. The host app only supplies state.
+        window.setLightState = function (isOn, brightness, red, green, blue) {
+            var level = Math.max(0, Math.min(1, Number(brightness) || 0));
+            var emission = isOn ? (0.24 + level * 0.76) : 0;
+            document.documentElement.style.setProperty('--light-rgb', red + ', ' + green + ', ' + blue);
+            document.documentElement.style.setProperty('--emission', emission.toFixed(3));
+            document.documentElement.style.setProperty('--floor-emission', (emission * 0.72).toFixed(3));
+            document.documentElement.style.setProperty('--product-opacity', isOn ? '1' : '0.72');
+            document.body.classList.toggle('is-on', Boolean(isOn));
+        };
+
+        window.setLightState(false, 0, 255, 239, 200);
+    </script>
+</body>
+</html>

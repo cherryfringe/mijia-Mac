@@ -77,6 +77,13 @@ if [[ ! -x "$MIIO_ENV/bin/miiocli" ]]; then
 fi
 mkdir -p "$MIIO_RUNTIME"
 cp "$ROOT_DIR/Resources/miot-catalog.json.zlib" "$APP_RESOURCES/miot-catalog.json.zlib"
+cp "$ROOT_DIR/Resources/mijia-desk-lamp.png" "$APP_RESOURCES/mijia-desk-lamp.png"
+cp "$ROOT_DIR/Resources/mijia-smart-bulb.png" "$APP_RESOURCES/mijia-smart-bulb.png"
+cp "$ROOT_DIR/Resources/mijia-desk-lamp-transparent.png" "$APP_RESOURCES/mijia-desk-lamp-transparent.png"
+cp "$ROOT_DIR/Resources/mijia-smart-bulb-transparent.png" "$APP_RESOURCES/mijia-smart-bulb-transparent.png"
+cp "$ROOT_DIR/Resources/mijia-smart-bulb-filament-mask.png" "$APP_RESOURCES/mijia-smart-bulb-filament-mask.png"
+rm -rf "$APP_RESOURCES/LightEffects"
+cp -R "$ROOT_DIR/Resources/LightEffects" "$APP_RESOURCES/LightEffects"
 cp -R "$MIIO_ENV/lib/python3.9/site-packages" "$MIIO_RUNTIME/site-packages"
 cp "$MIIO_ENV/bin/miiocli" "$MIIO_RUNTIME/miiocli"
 cp "$ROOT_DIR/Resources/miiocli-run" "$MIIO_RUNTIME/miiocli-run"

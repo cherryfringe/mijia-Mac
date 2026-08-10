@@ -9,10 +9,16 @@ struct CloudQRChallenge {
     let timeout: TimeInterval
 }
 
-struct CloudQRSession {
+struct CloudQRSession: Codable, Equatable {
     let userID: String
     let ssecurity: String
     let serviceToken: String
+
+    var isUsable: Bool {
+        !userID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !ssecurity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !serviceToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 struct CloudDeviceFetchResult {

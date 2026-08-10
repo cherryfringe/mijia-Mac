@@ -1,0 +1,128 @@
+/*
+   The product photo remains neutral. A mask extracted from the photo's real
+   filament positions supplies both the luminous core and its bloom, so the
+   light appears to originate inside the bulb instead of tinting the product.
+*/
+
+* {
+    box-sizing: border-box;
+}
+
+:root {
+    --light-rgb: 255, 239, 200;
+    --emission: 0;
+    --filament-opacity: 0.12;
+    --product-opacity: 0.72;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: transparent;
+}
+
+.stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    isolation: isolate;
+}
+
+.bulb-halo {
+    position: absolute;
+    z-index: 0;
+    width: 42%;
+    height: 52%;
+    top: 12%;
+    left: 29%;
+    border-radius: 50%;
+    background: radial-gradient(
+        ellipse at center,
+        rgba(var(--light-rgb), 0.80) 0%,
+        rgba(var(--light-rgb), 0.24) 38%,
+        rgba(var(--light-rgb), 0) 74%
+    );
+    filter: blur(20px);
+    opacity: calc(var(--emission) * 0.86);
+    transform: scale(1.08, 1.06);
+    transition: opacity 180ms ease, background 180ms ease;
+}
+
+.bulb-floor {
+    position: absolute;
+    z-index: 0;
+    width: 34%;
+    height: 6%;
+    left: 33%;
+    bottom: 10%;
+    border-radius: 50%;
+    background: rgba(var(--light-rgb), 0.42);
+    filter: blur(16px);
+    opacity: calc(var(--emission) * 0.36);
+    transition: opacity 180ms ease, background 180ms ease;
+}
+
+.bulb-product,
+.filament-glow,
+.filament-core {
+    position: absolute;
+    z-index: 1;
+    width: 88%;
+    height: 94%;
+    object-fit: contain;
+    object-position: center;
+    pointer-events: none;
+}
+
+.bulb-product {
+    opacity: var(--product-opacity);
+    filter: drop-shadow(0 16px 20px rgba(40, 52, 74, 0.11));
+    transition: opacity 180ms ease, filter 180ms ease;
+}
+
+.filament-glow,
+.filament-core {
+    z-index: 2;
+    background: rgb(var(--light-rgb));
+    -webkit-mask-image: url("../mijia-smart-bulb-filament-mask.png");
+    mask-image: url("../mijia-smart-bulb-filament-mask.png");
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-size: 88% 94%;
+    mask-size: 88% 94%;
+    transition: opacity 180ms ease, background 180ms ease;
+}
+
+.filament-glow {
+    opacity: calc(var(--emission) * 0.94);
+    filter:
+        blur(6px)
+        drop-shadow(0 0 10px rgba(var(--light-rgb), 0.96))
+        drop-shadow(0 0 24px rgba(var(--light-rgb), 0.72));
+}
+
+.filament-core {
+    z-index: 3;
+    opacity: var(--filament-opacity);
+    filter:
+        drop-shadow(0 0 3px rgba(255, 255, 255, 0.98))
+        drop-shadow(0 0 8px rgba(var(--light-rgb), 0.98));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bulb-halo,
+    .bulb-floor,
+    .bulb-product,
+    .filament-glow,
+    .filament-core {
+        transition: none;
+    }
+}

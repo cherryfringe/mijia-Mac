@@ -5,22 +5,20 @@ struct WidgetStateStore {
     private static let stateFilename = "widget-state.json"
 
     /// Clears a previously published status after the user removes or
-    /// replaces a token. This is deliberately explicit: discovery alone must
-    /// not touch the protected App Group before widget setup is complete.
+    /// replaces the remembered cloud session.
     func clear() {
         writeState([
-            "deviceName": "米家空调插座",
-            "subtitle": "请打开本地面板配置",
+            "deviceName": "米家设备",
+            "subtitle": "请打开控制面板登录",
             "power": "—",
-            "actionTitle": "打开本地面板"
+            "actionTitle": "打开控制面板"
         ])
     }
 
     func write(device: MiioDevice?) {
-        // Do not touch the protected App Group merely because LAN discovery
-        // found a device with no usable token. Wait until a real status or a
-        // concrete device error exists; this avoids an unnecessary macOS
-        // "access other App data" prompt before local setup is complete.
+        // Do not publish a placeholder merely because the account device list
+        // has loaded. Wait until a real status or a concrete device error
+        // exists so the widget does not show a misleading state.
         if let device {
             guard device.status.power != nil || device.status.error != nil else {
                 return
@@ -38,15 +36,15 @@ struct WidgetStateStore {
             if let error = device.status.error {
                 subtitle = error
             } else if device.status.power == nil {
-                subtitle = "已发现，等待本地 token"
+                subtitle = "已发现，等待云端状态"
             } else {
-                subtitle = "局域网状态已更新"
+                subtitle = "米家云端状态已更新"
             }
             let actionTitle: String
             if let power = device.status.power {
                 actionTitle = power ? device.profile.powerOffTitle : device.profile.powerOnTitle
             } else {
-                actionTitle = "打开本地面板"
+                actionTitle = "打开控制面板"
             }
             state = [
                 "deviceName": device.name,
@@ -56,10 +54,10 @@ struct WidgetStateStore {
             ]
         } else {
             state = [
-                "deviceName": "米家空调插座",
-                "subtitle": "等待局域网设备",
+                "deviceName": "米家设备",
+                "subtitle": "等待账号设备",
                 "power": "—",
-                "actionTitle": "打开本地面板"
+                "actionTitle": "打开控制面板"
             ]
         }
         writeState(state)

@@ -1,8 +1,8 @@
 import Foundation
 
 /// Stores only non-secret context about the last cloud login.
-/// Passwords, service tokens, ssecurity and QR sessions are intentionally not
-/// persisted. Device miIO tokens are stored separately in macOS Keychain.
+/// Passwords and cloud session secrets are never written to UserDefaults.
+/// The optional QR session is stored separately in macOS Keychain.
 struct CloudAccountStore {
     private let defaults = UserDefaults.standard
 
@@ -10,6 +10,11 @@ struct CloudAccountStore {
     private let accountLabelKey = "mijia.cloud.accountLabel"
     private let regionKey = "mijia.cloud.region"
     private let lastLoginAtKey = "mijia.cloud.lastLoginAt"
+
+    var lastRegion: String {
+        let region = defaults.string(forKey: regionKey) ?? "cn"
+        return region.isEmpty ? "cn" : region
+    }
 
     func record(accountID: String, accountLabel: String? = nil, region: String) {
         let trimmedID = accountID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -35,6 +40,13 @@ struct CloudAccountStore {
         let region = defaults.string(forKey: regionKey) ?? "未知地区"
         let accountText = label.map { "\($0)（ID \(accountID)）" } ?? "ID \(accountID)"
         return "\(accountText)，地区：\(regionName(region))"
+    }
+
+    func clear() {
+        defaults.removeObject(forKey: accountIDKey)
+        defaults.removeObject(forKey: accountLabelKey)
+        defaults.removeObject(forKey: regionKey)
+        defaults.removeObject(forKey: lastLoginAtKey)
     }
 
     private func regionName(_ region: String) -> String {

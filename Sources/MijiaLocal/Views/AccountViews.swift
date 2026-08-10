@@ -47,7 +47,7 @@ struct DeviceConfigurationSheet: View {
                                 Label("设备尚未返回状态", systemImage: "questionmark.circle")
                                     .foregroundStyle(.secondary)
                             }
-                            Text("运行方式：米家云端唯一连接。二维码登录会话只在本次运行期间使用，不保存密码或本地 token。")
+                            Text("运行方式：米家云端唯一连接。登录记忆只保存二维码会话到 macOS 钥匙串，不保存密码或本地 token。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -65,6 +65,7 @@ struct CloudLoginView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var locale = "cn"
+    @State private var rememberLogin = true
 
     private let localeOptions = [
         ("all", "全部地区"),
@@ -87,7 +88,7 @@ struct CloudLoginView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         if let summary = model.storedCloudAccountSummary {
-                            Text("本机已记录：\(summary)（不含密码和登录会话）")
+                            Text("本机已记录：\(summary)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -97,6 +98,28 @@ struct CloudLoginView: View {
                 }
 
                 qrLoginPanel
+
+                if model.hasRememberedCloudSession {
+                    GroupBox("登录记忆") {
+                        HStack(alignment: .top, spacing: 12) {
+                            Label("已记住米家二维码登录会话", systemImage: "key.fill")
+                                .foregroundStyle(.green)
+                            Spacer(minLength: 12)
+                            Button("重新读取设备") {
+                                model.reloadRememberedCloudDevices()
+                            }
+                            .disabled(model.isCloudBusy || model.isCloudQRBusy)
+                            Button("清除登录记忆") {
+                                model.clearCloudSession()
+                            }
+                            .foregroundStyle(.red)
+                            .disabled(model.isCloudBusy || model.isCloudQRBusy)
+                        }
+                        Text("会话失效时会自动清除；清除后需要再次用米家 App 扫码确认。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
                 Text(model.cloudNotice)
                     .font(.caption)
@@ -135,13 +158,16 @@ struct CloudLoginView: View {
                     .listStyle(.inset)
                 }
 
-                Text("二维码登录会话只保存在本次运行期间。主界面只显示该账号返回的设备；未完成接口核对的设备不会发送控制命令。")
+                Text("主界面只显示该账号返回的设备；未完成接口核对的设备不会发送控制命令。登录记忆只保存二维码会话，不保存账号密码。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
         .padding(24)
         .frame(width: 700, height: 680)
+        .onAppear {
+            locale = model.storedCloudRegion
+        }
     }
 
     private var qrLoginPanel: some View {
@@ -156,6 +182,9 @@ struct CloudLoginView: View {
                         Text(option.1).tag(option.0)
                     }
                 }
+
+                Toggle("记住本次登录（仅保存二维码会话到 macOS 钥匙串）", isOn: $rememberLogin)
+                    .toggleStyle(.checkbox)
 
                 HStack(alignment: .top, spacing: 18) {
                     if let data = model.cloudQRImageData, let image = NSImage(data: data) {
@@ -188,17 +217,20 @@ struct CloudLoginView: View {
 
                     VStack(alignment: .leading, spacing: 10) {
                         Button("获取二维码并登录") {
-                            model.startCloudQRLogin(locale: locale)
+                            model.startCloudQRLogin(locale: locale, rememberSession: rememberLogin)
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.isCloudQRBusy)
+                        .disabled(model.isCloudQRBusy || model.isCloudBusy)
 
-                        if model.isCloudQRBusy {
+                        if model.isRestoringCloudSession {
+                            ProgressView("恢复登录记忆…")
+                                .controlSize(.small)
+                        } else if model.isCloudQRBusy {
                             ProgressView("等待扫码确认…")
                                 .controlSize(.small)
                         }
 
-                        Text("二维码由小米账号服务生成；本应用不保存账号密码。登录完成后，应用只通过米家云端读取账号设备列表和 MCN02 的状态，控制命令也使用同一云端会话。")
+                        Text("二维码由小米账号服务生成；本应用不保存账号密码。登录完成后，应用只通过米家云端读取账号设备列表和已核对的 MIoT 控制项。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

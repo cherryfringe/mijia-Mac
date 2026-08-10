@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Smart bulb preview</title>
+    <link rel="stylesheet" href="github-bulb.css">
+</head>
+<body>
+    <main class="stage" aria-label="灯泡灯光预览">
+        <div class="bulb-halo" aria-hidden="true"></div>
+        <div class="bulb-floor" aria-hidden="true"></div>
+        <img class="bulb-product" src="../mijia-smart-bulb-transparent.png" alt="">
+        <div class="filament-glow" aria-hidden="true"></div>
+        <div class="filament-core" aria-hidden="true"></div>
+    </main>
+
+    <script>
+        window.setLightState = function (isOn, brightness, red, green, blue) {
+            var level = Math.max(0, Math.min(1, Number(brightness) || 0));
+            var emission = isOn ? (0.12 + level * 0.88) : 0;
+            document.documentElement.style.setProperty('--light-rgb', red + ', ' + green + ', ' + blue);
+            document.documentElement.style.setProperty('--emission', emission.toFixed(3));
+            document.documentElement.style.setProperty('--filament-opacity', isOn ? (0.48 + level * 0.52).toFixed(3) : '0.12');
+            document.documentElement.style.setProperty('--product-opacity', isOn ? '1' : '0.78');
+        };
+
+        window.setLightState(false, 0, 255, 239, 200);
+    </script>
+</body>
+</html>

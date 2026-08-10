@@ -29,6 +29,8 @@ final class KeychainStore: @unchecked Sendable {
     }
 
     private let service = "com.codex.MijiaLocal"
+    private let cloudSessionService = "com.codex.MijiaLocal.cloud-session"
+    private let cloudSessionAccount = "default"
     private static let readQueue = DispatchQueue(label: "com.codex.MijiaLocal.keychain-read", qos: .utility)
 
     func readToken(for ip: String, allowingInteraction: Bool = false) -> String? {
@@ -117,6 +119,63 @@ final class KeychainStore: @unchecked Sendable {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: ip
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
+    /// Stores only the short-lived QR login session, never the Xiaomi account
+    /// password. Keeping this in a separate Keychain service prevents the
+    /// remembered cloud session from being confused with a device miIO token.
+    @discardableResult
+    func saveCloudSession(_ session: CloudQRSession) -> Bool {
+        guard session.isUsable,
+              let data = try? JSONEncoder().encode(session) else {
+            return false
+        }
+
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: cloudSessionService,
+            kSecAttrAccount as String: cloudSessionAccount
+        ]
+        SecItemDelete(query as CFDictionary)
+
+        var addQuery = query
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
+    }
+
+    func readCloudSession() -> CloudQRSession? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: cloudSessionService,
+            kSecAttrAccount as String: cloudSessionAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            // Automatic restore must never present a Keychain authorization
+            // sheet while the app is launching.
+            kSecUseAuthenticationUI as String: "u_AuthUIF" as NSString
+        ]
+
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess else {
+            return nil
+        }
+        guard let data = value as? Data,
+              let session = try? JSONDecoder().decode(CloudQRSession.self, from: data),
+              session.isUsable else {
+            deleteCloudSession()
+            return nil
+        }
+        return session
+    }
+
+    func deleteCloudSession() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: cloudSessionService,
+            kSecAttrAccount as String: cloudSessionAccount
         ]
         SecItemDelete(query as CFDictionary)
     }

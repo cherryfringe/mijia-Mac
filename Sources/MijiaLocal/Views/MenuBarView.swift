@@ -15,12 +15,12 @@ struct MenuBarView: View {
 
             Divider()
 
-            Button("刷新本地状态") {
+            Button("刷新云端状态") {
                 model.refresh()
             }
             .disabled(model.isBusy)
 
-            Button("打开米家本地面板") {
+            Button("打开米家控制面板") {
                 (NSApp.delegate as? AppDelegate)?.showMainWindow()
             }
 

@@ -29,16 +29,22 @@ final class AppModel: ObservableObject {
     @Published private(set) var isAccountScoped = false
     @Published private(set) var isRefreshing = false
     @Published private(set) var isControlling = false
+    @Published private(set) var controlFailureRevision = 0
+    @Published private(set) var controlFailureDeviceID: String?
     @Published var notice = "请使用二维码登录米家账号…"
     @Published var cloudDevices: [CloudDeviceInfo] = []
     @Published var isCloudBusy = false
     @Published var cloudNotice = "登录后从米家账号读取设备列表；账号密码不会保存。"
     @Published var cloudQRImageData: Data?
     @Published var isCloudQRBusy = false
+    @Published private(set) var isRestoringCloudSession = false
+    @Published private(set) var hasRememberedCloudSession = false
     @Published private(set) var cloudNeedsRelogin = false
     private let cloudAccountStore = CloudAccountStore()
+    private let keychainStore = KeychainStore()
     private let widgetState = WidgetStateStore()
     private var refreshGeneration = 0
+    private var cloudSessionGeneration = 0
     private var cloudQRClient: XiaomiCloudQRClient?
     private var cloudSession: CloudQRSession?
     private var cloudSpecs: [String: CloudMIoTSpec] = [:]
@@ -47,7 +53,7 @@ final class AppModel: ObservableObject {
     private init() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.discover()
+            self.restoreRememberedCloudSession()
         }
     }
 
@@ -83,6 +89,10 @@ final class AppModel: ObservableObject {
 
     var storedCloudAccountSummary: String? {
         cloudAccountStore.summary
+    }
+
+    var storedCloudRegion: String {
+        cloudAccountStore.lastRegion
     }
 
     var menuBarTitle: String {
@@ -182,9 +192,15 @@ final class AppModel: ObservableObject {
     }
 
     func setBrightness(_ value: Int) {
-        guard let context = cloudControlContext(for: .brightness, title: "灯具亮度") else { return }
+        guard let context = cloudControlContext(for: .brightness, title: "灯具亮度") else {
+            recordControlFailure()
+            return
+        }
         let scalar = CloudMIoTScalar.int(value)
-        guard validate(scalar, for: context.property, with: context.spec) else { return }
+        guard validate(scalar, for: context.property, with: context.spec) else {
+            recordControlFailure()
+            return
+        }
         performCloudControl(
             startNotice: "正在通过米家云端设置灯具亮度…",
             successNotice: "云端亮度命令已发送，正在读取最新状态…"
@@ -199,9 +215,15 @@ final class AppModel: ObservableObject {
     }
 
     func setColorTemperature(_ value: Int) {
-        guard let context = cloudControlContext(for: .colorTemperature, title: "灯具色温") else { return }
+        guard let context = cloudControlContext(for: .colorTemperature, title: "灯具色温") else {
+            recordControlFailure()
+            return
+        }
         let scalar = CloudMIoTScalar.int(value)
-        guard validate(scalar, for: context.property, with: context.spec) else { return }
+        guard validate(scalar, for: context.property, with: context.spec) else {
+            recordControlFailure()
+            return
+        }
         performCloudControl(
             startNotice: "正在通过米家云端设置灯具色温…",
             successNotice: "云端色温命令已发送，正在读取最新状态…"
@@ -410,10 +432,14 @@ final class AppModel: ObservableObject {
               let spec = cloudSpecs[device.id],
               let property = spec.property(named: ["ambient-brightness"], writable: true) else {
             notice = "该型号没有公开可用的环境灯亮度云端属性。"
+            recordControlFailure()
             return
         }
         let scalar = CloudMIoTScalar.int(value)
-        guard validate(scalar, for: property, with: spec) else { return }
+        guard validate(scalar, for: property, with: spec) else {
+            recordControlFailure()
+            return
+        }
         performCloudControl(
             startNotice: "正在通过米家云端设置环境灯亮度…",
             successNotice: "云端环境灯亮度命令已发送，正在读取最新状态…"
@@ -508,6 +534,7 @@ final class AppModel: ObservableObject {
               let fallback = cloudStatusFallback(for: device),
               !isControlling else {
             notice = "当前设备没有可用的米家云端控制会话，请重新二维码登录。"
+            recordControlFailure()
             return
         }
 
@@ -533,6 +560,12 @@ final class AppModel: ObservableObject {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.notice = error.localizedDescription
+                    self.recordControlFailure(for: deviceID)
+                    if self.isCloudSessionInvalid(error) {
+                        self.forgetCloudSessionMemory()
+                        self.cloudNeedsRelogin = true
+                        self.cloudNotice = "二维码登录会话已失效，请重新扫码并在米家 App 内点击“确认登录”。"
+                    }
                     self.finishControl(for: deviceID, refreshCurrentDevice: false)
                 }
             }
@@ -549,6 +582,11 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func recordControlFailure(for deviceID: String? = nil) {
+        controlFailureDeviceID = deviceID ?? selectedDevice?.id
+        controlFailureRevision &+= 1
+    }
+
     func hasToken(for device: MiioDevice?) -> Bool {
         false
     }
@@ -560,44 +598,164 @@ final class AppModel: ObservableObject {
         cloudNotice = "云端控制模式只接受二维码免密登录；密码兼容接口已停用，不会用于读取或控制设备。"
     }
 
-    func startCloudQRLogin(locale: String) {
-        guard !isCloudQRBusy, !isCloudBusy else { return }
+    /// Starts a new passwordless QR login. By default only the resulting QR
+    /// session is remembered in Keychain; the account password is never
+    /// accepted or stored.
+    func startCloudQRLogin(locale: String, rememberSession: Bool = true) {
+        guard !isCloudQRBusy, !isCloudBusy, !isRefreshing, !isControlling else { return }
 
+        cloudSessionGeneration += 1
+        let generation = cloudSessionGeneration
         let client = XiaomiCloudQRClient()
         cloudQRClient = client
         cloudQRImageData = nil
-        cloudDevices = []
+        clearCloudDeviceState()
+        cloudSession = nil
         cloudNeedsRelogin = false
         isCloudQRBusy = true
+        isCloudBusy = true
+        isRestoringCloudSession = false
+        if !rememberSession {
+            keychainStore.deleteCloudSession()
+            hasRememberedCloudSession = false
+        }
         cloudNotice = "正在获取米家二维码…"
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
                 let challenge = try client.createChallenge()
                 DispatchQueue.main.async {
-                    guard let self, self.cloudQRClient === client else { return }
+                    guard let self,
+                          self.cloudQRClient === client,
+                          self.cloudSessionGeneration == generation else { return }
                     self.cloudQRImageData = challenge.imageData
                     self.cloudNotice = "请用米家 App 扫描二维码并确认；二维码只在本次登录期间有效。"
                 }
 
                 let session = try client.waitForApproval(challenge)
                 DispatchQueue.main.async {
-                    guard let self, self.cloudQRClient === client else { return }
+                    guard let self,
+                          self.cloudQRClient === client,
+                          self.cloudSessionGeneration == generation else { return }
                     self.cloudSession = session
                     self.cloudNeedsRelogin = false
                     self.cloudAccountStore.record(accountID: session.userID, region: locale)
                     self.cloudNotice = "二维码已确认，正在读取设备列表…"
+                    if rememberSession {
+                        self.hasRememberedCloudSession = self.keychainStore.saveCloudSession(session)
+                    }
+                    self.fetchCloudDevices(
+                        session: session,
+                        locale: locale,
+                        client: client,
+                        generation: generation,
+                        fromQRLogin: true
+                    )
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    guard let self,
+                          self.cloudQRClient === client,
+                          self.cloudSessionGeneration == generation else { return }
+                    self.isCloudQRBusy = false
+                    self.isCloudBusy = false
+                    self.cloudQRClient = nil
+                    self.cloudNotice = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    /// Attempts to restore the last QR session from macOS Keychain and then
+    /// reloads the account-scoped device list. A network error keeps the
+    /// remembered session available for a later retry; an explicit Xiaomi
+    /// session error removes the stale Keychain item.
+    func restoreRememberedCloudSession() {
+        guard !isCloudQRBusy, !isCloudBusy, !isRefreshing, !isControlling else { return }
+
+        cloudSessionGeneration += 1
+        let generation = cloudSessionGeneration
+        isRestoringCloudSession = true
+        isCloudBusy = true
+        cloudNeedsRelogin = false
+        cloudNotice = "正在检查 macOS 钥匙串中的米家登录记忆…"
+        let store = keychainStore
+
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let session = store.readCloudSession()
+            DispatchQueue.main.async {
+                guard let self, self.cloudSessionGeneration == generation else { return }
+                guard let session else {
+                    self.hasRememberedCloudSession = false
+                    self.isRestoringCloudSession = false
+                    self.isCloudBusy = false
+                    self.discover()
+                    return
                 }
 
+                self.hasRememberedCloudSession = true
+                self.cloudSession = session
+                self.clearCloudDeviceState()
+                self.cloudNotice = "已恢复记住的二维码会话，正在读取账号设备…"
+                self.fetchCloudDevices(
+                    session: session,
+                    locale: self.cloudAccountStore.lastRegion,
+                    client: XiaomiCloudQRClient(),
+                    generation: generation,
+                    fromQRLogin: false
+                )
+            }
+        }
+    }
+
+    /// Manual retry for a session that is still remembered but temporarily
+    /// failed to reach Xiaomi's cloud endpoint.
+    func reloadRememberedCloudDevices() {
+        guard !isCloudQRBusy, !isCloudBusy, !isRefreshing, !isControlling else { return }
+        guard let cloudSession else {
+            restoreRememberedCloudSession()
+            return
+        }
+
+        cloudSessionGeneration += 1
+        let generation = cloudSessionGeneration
+        isCloudBusy = true
+        isRestoringCloudSession = true
+        clearCloudDeviceState()
+        cloudNotice = "正在重新读取已记住的米家账号设备…"
+        fetchCloudDevices(
+            session: cloudSession,
+            locale: cloudAccountStore.lastRegion,
+            client: XiaomiCloudQRClient(),
+            generation: generation,
+            fromQRLogin: false
+        )
+    }
+
+    private func fetchCloudDevices(
+        session: CloudQRSession,
+        locale: String,
+        client: XiaomiCloudQRClient,
+        generation: Int,
+        fromQRLogin: Bool
+    ) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
                 let fetchResult = try client.cloudDevices(session: session, locale: locale)
                 let devices = fetchResult.devices
                 let modelCount = devices.filter(\.supportsCloudControl).count
                 DispatchQueue.main.async {
-                    guard let self, self.cloudQRClient === client else { return }
+                    guard let self,
+                          self.cloudSessionGeneration == generation,
+                          self.cloudSession?.userID == session.userID else { return }
                     self.cloudDevices = devices
                     self.activateAccountScope(with: devices)
                     self.isCloudQRBusy = false
-                    self.cloudQRClient = nil
+                    self.isCloudBusy = false
+                    self.isRestoringCloudSession = false
+                    if fromQRLogin {
+                        self.cloudQRClient = nil
+                    }
                     if devices.isEmpty {
                         self.cloudNotice = "登录成功，但所选地区没有读取到云端设备。地区结果：\(fetchResult.regionSummary)。可改选“中国大陆”后重试。"
                     } else {
@@ -607,13 +765,42 @@ final class AppModel: ObservableObject {
                 }
             } catch {
                 DispatchQueue.main.async {
-                    guard let self, self.cloudQRClient === client else { return }
+                    guard let self, self.cloudSessionGeneration == generation else { return }
                     self.isCloudQRBusy = false
-                    self.cloudQRClient = nil
-                    self.cloudNotice = error.localizedDescription
+                    self.isCloudBusy = false
+                    self.isRestoringCloudSession = false
+                    if fromQRLogin {
+                        self.cloudQRClient = nil
+                    }
+
+                    if self.isCloudSessionInvalid(error) {
+                        self.forgetCloudSessionMemory()
+                        self.clearCloudDeviceState()
+                        self.cloudNeedsRelogin = true
+                        self.cloudNotice = "米家二维码登录会话已失效，请重新扫码并在米家 App 内点击“确认登录”。"
+                    } else {
+                        self.cloudNotice = "已找到登录记忆，但暂时无法读取米家云端设备：\(error.localizedDescription)；可以稍后重新读取。"
+                    }
+                    self.notice = self.cloudNotice
                 }
             }
         }
+    }
+
+    private func clearCloudDeviceState() {
+        cloudDevices = []
+        cloudSpecs = [:]
+        isAccountScoped = false
+        devices = []
+        selectedDeviceID = nil
+        connectionRoutes = [:]
+        widgetState.write(device: nil)
+    }
+
+    private func forgetCloudSessionMemory() {
+        keychainStore.deleteCloudSession()
+        hasRememberedCloudSession = false
+        cloudSession = nil
     }
 
     /// Confirm every account device immediately after QR login. The previous
@@ -721,6 +908,7 @@ final class AppModel: ObservableObject {
                 var online = 0
                 var unsupported = 0
                 var failed = 0
+                var sessionInvalid = false
 
                 for outcome in outcomes {
                     guard let index = self.devices.firstIndex(where: { $0.id == outcome.deviceID }) else { continue }
@@ -762,13 +950,15 @@ final class AppModel: ObservableObject {
                     }
 
                     if outcome.sessionInvalid {
-                        self.cloudNeedsRelogin = true
+                        sessionInvalid = true
                     }
                 }
 
                 self.isRefreshing = false
                 self.notice = "登录后自动确认完成：在线 \(online) 台 · 无 MIoT 实例 \(unsupported) 台 · 云端失败 \(failed) 台"
-                if self.cloudNeedsRelogin {
+                if sessionInvalid {
+                    self.forgetCloudSessionMemory()
+                    self.cloudNeedsRelogin = true
                     self.cloudNotice = "二维码登录会话已失效，请重新扫码并在米家 App 内点击“确认登录”。"
                 }
             }
@@ -776,23 +966,26 @@ final class AppModel: ObservableObject {
     }
 
     func cancelCloudQRLogin() {
+        cloudSessionGeneration += 1
         cloudQRClient?.cancel()
         cloudQRClient = nil
         cloudQRImageData = nil
         isCloudQRBusy = false
+        isCloudBusy = false
+        isRestoringCloudSession = false
         cloudNeedsRelogin = false
     }
 
     func clearCloudSession() {
+        cloudSessionGeneration += 1
         cancelCloudQRLogin()
         cloudSession = nil
+        keychainStore.deleteCloudSession()
+        hasRememberedCloudSession = false
+        cloudAccountStore.clear()
         cloudNeedsRelogin = false
-        cloudDevices = []
-        cloudSpecs = [:]
-        isAccountScoped = false
-        devices = []
-        selectedDeviceID = nil
-        connectionRoutes = [:]
+        refreshGeneration += 1
+        clearCloudDeviceState()
         if !isCloudBusy {
             cloudNotice = "请使用二维码登录米家账号；本版本不保存密码，也不使用本地 token。"
         }
@@ -975,6 +1168,7 @@ final class AppModel: ObservableObject {
                     }
                     self.notice = message
                     if self.isCloudSessionInvalid(error) {
+                        self.forgetCloudSessionMemory()
                         self.cloudNeedsRelogin = true
                         self.cloudNotice = "二维码登录会话已失效或未完成确认，请重新扫码并在米家 App 内点击“确认登录”。"
                     }

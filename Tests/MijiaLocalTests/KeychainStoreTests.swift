@@ -28,4 +28,28 @@ final class KeychainStoreTests: XCTestCase {
             token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         )
     }
+
+    func testCloudSessionRoundTripsWithoutUsingTheDeviceTokenItem() {
+        let store = KeychainStore()
+        store.deleteCloudSession()
+        defer { store.deleteCloudSession() }
+
+        let session = CloudQRSession(
+            userID: "6978058",
+            ssecurity: "test-ssecurity",
+            serviceToken: "test-service-token"
+        )
+
+        XCTAssertTrue(store.saveCloudSession(session))
+        XCTAssertEqual(store.readCloudSession(), session)
+    }
+
+    func testCloudSessionRejectsEmptySecrets() {
+        let store = KeychainStore()
+        store.deleteCloudSession()
+
+        let invalidSession = CloudQRSession(userID: "6978058", ssecurity: "", serviceToken: "token")
+        XCTAssertFalse(store.saveCloudSession(invalidSession))
+        XCTAssertNil(store.readCloudSession())
+    }
 }
