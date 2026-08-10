@@ -1,0 +1,6 @@
+.build/
+.codex/
+dist/
+*.app/
+runtime-*.png
+.DS_Store

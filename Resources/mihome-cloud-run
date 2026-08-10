@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+BASE_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export PYTHONPATH="$BASE_DIR/site-packages${PYTHONPATH:+:$PYTHONPATH}"
+exec /usr/bin/python3 "$BASE_DIR/mihome-cloud-bridge.py"
