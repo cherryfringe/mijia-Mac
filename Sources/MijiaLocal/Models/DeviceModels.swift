@@ -443,6 +443,7 @@ struct DeviceStatus: Hashable {
     var playing: Bool? = nil
     var trackTitle: String? = nil
     var scene: Int? = nil
+    var batteryLevel: Double? = nil
     var ambientLight: Bool? = nil
     var ambientBrightness: Double? = nil
     var eyeCare: Bool? = nil

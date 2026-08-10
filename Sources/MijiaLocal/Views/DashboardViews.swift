@@ -283,6 +283,8 @@ private struct DashboardMainColumn: View {
                         || device.capabilities.contains(.volume)
                         || device.capabilities.contains(.playback) {
                         DashboardSpeakerControl(device: device)
+                    } else if hasSensorReadings(device) {
+                        DashboardSensorStatus(device: device)
                     } else {
                         DashboardGenericControl(device: device)
                     }
@@ -849,6 +851,59 @@ private struct DashboardSpeakerControl: View {
     }
 }
 
+private struct DashboardSensorStatus: View {
+    let device: MiioDevice
+
+    var body: some View {
+        DashboardPanel {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("实时读数")
+                    .font(.headline)
+
+                HStack(spacing: 10) {
+                    DashboardSensorMetric(
+                        title: "温度",
+                        value: device.status.temperature.map { String(format: "%.1f℃", $0) } ?? "—",
+                        icon: "thermometer.medium"
+                    )
+                    DashboardSensorMetric(
+                        title: "湿度",
+                        value: device.status.humidity.map { String(format: "%.1f%%", $0) } ?? "—",
+                        icon: "humidity"
+                    )
+                    if let batteryLevel = device.status.batteryLevel {
+                        DashboardSensorMetric(
+                            title: "电量",
+                            value: "\(Int(batteryLevel.rounded()))%",
+                            icon: "battery.100"
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct DashboardSensorMetric: View {
+    let title: String
+    let value: String
+    let icon: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(title, systemImage: icon)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.title3.weight(.semibold).monospacedDigit())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
 private struct DashboardGenericControl: View {
     @EnvironmentObject private var model: AppModel
     let device: MiioDevice
@@ -1066,6 +1121,28 @@ private struct DashboardInspector: View {
                                     icon: "speaker.wave.2"
                                 )
                             }
+                        } else if hasSensorReadings(device) {
+                            DashboardInspectorPanel(title: "传感器状态") {
+                                DashboardInspectorRow(
+                                    title: "温度",
+                                    value: device.status.temperature.map { String(format: "%.1f℃", $0) } ?? "—",
+                                    icon: "thermometer.medium"
+                                )
+                                Divider()
+                                DashboardInspectorRow(
+                                    title: "湿度",
+                                    value: device.status.humidity.map { String(format: "%.1f%%", $0) } ?? "—",
+                                    icon: "humidity"
+                                )
+                                if let batteryLevel = device.status.batteryLevel {
+                                    Divider()
+                                    DashboardInspectorRow(
+                                        title: "电量",
+                                        value: "\(Int(batteryLevel.rounded()))%",
+                                        icon: "battery.100"
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1136,6 +1213,12 @@ private struct DashboardInspector: View {
         }
         return "\(Int(value.rounded()))%"
     }
+}
+
+private func hasSensorReadings(_ device: MiioDevice) -> Bool {
+    device.status.temperature != nil
+        || device.status.humidity != nil
+        || device.status.batteryLevel != nil
 }
 
 private struct DashboardPowerPanel: View {
@@ -1314,6 +1397,9 @@ private func dashboardIconName(for device: MiioDevice) -> String {
     }
     if device.capabilities.contains(.volume) || device.capabilities.contains(.playback) {
         return "hifispeaker.fill"
+    }
+    if hasSensorReadings(device) {
+        return "thermometer.medium"
     }
     switch device.profile {
     case .airCompanion, .airCompanionV3, .airCompanionMCN02:

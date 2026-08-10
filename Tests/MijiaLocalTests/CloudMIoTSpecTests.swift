@@ -2,6 +2,60 @@ import XCTest
 @testable import MijiaLocal
 
 final class CloudMIoTSpecTests: XCTestCase {
+    func testKnownModelsResolvePublishedInstanceURNs() {
+        XCTAssertEqual(
+            CloudMIoTSpecClient.knownInstanceURNs(for: "mijia.light.group3"),
+            ["urn:miot-spec-v2:device:light:0000A001:mijia-group3:2:0000C802"]
+        )
+        XCTAssertEqual(
+            CloudMIoTSpecClient.knownInstanceURNs(for: "miaomiaoce.sensor_ht.t1"),
+            ["urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1"]
+        )
+        XCTAssertEqual(
+            CloudMIoTSpecClient.knownInstanceURNs(for: " YEELINK.LIGHT.MBULB3 "),
+            ["urn:miot-spec-v2:device:light:0000A001:yeelink-mbulb3:1:0000C802"]
+        )
+    }
+
+    func testParsesTemperatureHumiditySensorStatusAndReadableProperties() throws {
+        let spec = try CloudMIoTSpec.parse(data: Data(temperatureHumiditySensorJSON.utf8))
+        let rows: [[String: Any]] = [
+            ["siid": 2, "piid": 1, "code": 0, "value": 23.4],
+            ["siid": 2, "piid": 2, "code": 0, "value": 61.2],
+            ["siid": 3, "piid": 1, "code": 0, "value": 88]
+        ]
+
+        let status = try CloudMIoTStatusAdapter.makeStatus(
+            spec: spec,
+            rows: rows,
+            model: "miaomiaoce.sensor_ht.t1"
+        )
+
+        XCTAssertEqual(spec.model, "miaomiaoce-t1")
+        XCTAssertEqual(spec.deviceType, "temperature-humidity-sensor")
+        XCTAssertTrue(spec.readableProperties.contains { $0.siid == 2 && $0.piid == 1 })
+        XCTAssertTrue(spec.readableProperties.contains { $0.siid == 2 && $0.piid == 2 })
+        XCTAssertTrue(spec.readableProperties.contains { $0.siid == 3 && $0.piid == 1 })
+        XCTAssertEqual(status.temperature, 23.4)
+        XCTAssertEqual(status.humidity, 61.2)
+        XCTAssertEqual(status.batteryLevel, 88)
+    }
+
+    func testParsesPublishedLightRevisionURNsAndCapabilities() throws {
+        let groupSpec = try CloudMIoTSpec.parse(data: Data(mijiaGroupLightJSON.utf8))
+        let bulbSpec = try CloudMIoTSpec.parse(data: Data(yeelightMeshBulbJSON.utf8))
+
+        for spec in [groupSpec, bulbSpec] {
+            XCTAssertEqual(spec.deviceType, "light")
+            XCTAssertTrue(spec.capabilities.contains(.power))
+            XCTAssertTrue(spec.capabilities.contains(.brightness))
+            XCTAssertTrue(spec.capabilities.contains(.colorTemperature))
+            XCTAssertEqual(spec.property(for: .power)?.siid, 2)
+            XCTAssertEqual(spec.property(for: .brightness)?.piid, 2)
+            XCTAssertEqual(spec.property(for: .colorTemperature)?.piid, 3)
+        }
+    }
+
     func testParsesInstanceNamesAndControlCapabilities() throws {
         let spec = try CloudMIoTSpec.parse(data: Data(airConditionerJSON.utf8))
 
@@ -116,6 +170,63 @@ final class CloudMIoTSpecTests: XCTestCase {
           "properties": [
             {"iid": 1, "type": "urn:miot-spec-v2:property:temperature:00000020:lumi-mcn02:1", "format": "float", "access": ["read", "notify"]},
             {"iid": 2, "type": "urn:miot-spec-v2:property:speed:00000014:lumi-mcn02:1", "format": "uint8", "access": ["read", "notify"]}
+          ]
+        }
+      ]
+    }
+    """
+
+    private let temperatureHumiditySensorJSON = """
+    {
+      "type": "urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1",
+      "services": [
+        {
+          "iid": 2,
+          "type": "urn:miot-spec-v2:service:temperature-humidity-sensor:0000780C:miaomiaoce-t1:1",
+          "properties": [
+            {"iid": 1, "type": "urn:miot-spec-v2:property:temperature:00000020:miaomiaoce-t1:1", "format": "float", "access": ["read", "notify"], "value-range": [-30, 100, 0.1]},
+            {"iid": 2, "type": "urn:miot-spec-v2:property:relative-humidity:0000002E:miaomiaoce-t1:1", "format": "float", "access": ["read", "notify"], "value-range": [0, 100, 0.1]}
+          ]
+        },
+        {
+          "iid": 3,
+          "type": "urn:miot-spec-v2:service:battery:00007801:miaomiaoce-t1:1",
+          "properties": [
+            {"iid": 1, "type": "urn:miot-spec-v2:property:battery-level:00000013:miaomiaoce-t1:1", "format": "uint8", "access": ["read", "notify"], "value-range": [0, 100, 1]}
+          ]
+        }
+      ]
+    }
+    """
+
+    private let mijiaGroupLightJSON = """
+    {
+      "type": "urn:miot-spec-v2:device:light:0000A001:mijia-group3:2:0000C802",
+      "services": [
+        {
+          "iid": 2,
+          "type": "urn:miot-spec-v2:service:light:00007802:mijia-group3:2",
+          "properties": [
+            {"iid": 1, "type": "urn:miot-spec-v2:property:on:00000006:mijia-group3:2", "format": "bool", "access": ["read", "write", "notify"]},
+            {"iid": 2, "type": "urn:miot-spec-v2:property:brightness:0000000F:mijia-group3:2", "format": "uint8", "access": ["read", "write", "notify"], "value-range": [1, 100, 1]},
+            {"iid": 3, "type": "urn:miot-spec-v2:property:color-temperature:0000000E:mijia-group3:2", "format": "uint16", "access": ["read", "write", "notify"], "value-range": [2700, 6500, 1]}
+          ]
+        }
+      ]
+    }
+    """
+
+    private let yeelightMeshBulbJSON = """
+    {
+      "type": "urn:miot-spec-v2:device:light:0000A001:yeelink-mbulb3:1:0000C802",
+      "services": [
+        {
+          "iid": 2,
+          "type": "urn:miot-spec-v2:service:light:00007802:yeelink-mbulb3:1",
+          "properties": [
+            {"iid": 1, "type": "urn:miot-spec-v2:property:on:00000006:yeelink-mbulb3:1", "format": "bool", "access": ["read", "write", "notify"]},
+            {"iid": 2, "type": "urn:miot-spec-v2:property:brightness:0000000F:yeelink-mbulb3:1", "format": "uint16", "access": ["read", "write", "notify"], "value-range": [1, 65535, 1]},
+            {"iid": 3, "type": "urn:miot-spec-v2:property:color-temperature:0000000E:yeelink-mbulb3:1", "format": "uint16", "access": ["read", "write", "notify"], "value-range": [2700, 6500, 1]}
           ]
         }
       ]

@@ -324,6 +324,8 @@ struct CloudMIoTSpec: Hashable {
             append(property(for: capability))
         }
         append(property(named: ["electric-power", "power-consumption"]))
+        append(property(named: ["relative-humidity", "humidity"]))
+        append(property(named: ["battery-level", "battery"]))
         return result
     }
 
@@ -664,6 +666,8 @@ enum CloudMIoTStatusAdapter {
         let colorProperty = spec.property(for: .color)
         let volumeProperty = spec.property(for: .volume)
         let playbackProperty = spec.property(for: .playback)
+        let humidityProperty = spec.property(named: ["relative-humidity", "humidity"])
+        let batteryProperty = spec.property(named: ["battery-level", "battery"])
 
         let power = bool(value(for: powerProperty))
         let mode = token(value(for: modeProperty), property: modeProperty, kind: .mode)
@@ -675,6 +679,8 @@ enum CloudMIoTStatusAdapter {
         let rgb = rgbValue(value(for: colorProperty))
         let volume = number(value(for: volumeProperty))
         let playing = playbackValue(value(for: playbackProperty), property: playbackProperty)
+        let humidity = number(value(for: humidityProperty))
+        let batteryLevel = number(value(for: batteryProperty))
         let loadPower = number(value(for: spec.property(named: ["electric-power", "power-consumption"])))
         let ambientLight = bool(value(for: spec.property(for: .ambientLight)))
         let eyeCare = bool(value(for: spec.property(for: .eyeCare)))
@@ -700,7 +706,7 @@ enum CloudMIoTStatusAdapter {
             power: power,
             mode: mode,
             temperature: temperature,
-            humidity: nil,
+            humidity: humidity,
             filterRemaining: nil,
             updatedAt: Date(),
             error: nil,
@@ -713,6 +719,7 @@ enum CloudMIoTStatusAdapter {
             rgb: rgb,
             volume: volume,
             playing: playing,
+            batteryLevel: batteryLevel,
             ambientLight: ambientLight,
             eyeCare: eyeCare,
             motionDetection: motionDetection,
@@ -820,6 +827,19 @@ final class CloudMIoTSpecClient {
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isEmpty else { throw CloudMIoTSpecError.missingModel }
 
+        // Some published MIoT instances contain a product revision suffix
+        // after the version (for example :0000C802). The old heuristic only
+        // tried the shorter URN and incorrectly reported these models as
+        // unsupported. Keep exact model mappings ahead of heuristics so a
+        // successful public definition is never hidden behind a false
+        // "no MIoT instance" state.
+        for urn in Self.knownInstanceURNs(for: model) {
+            guard let url = Self.instanceURL(urn: urn),
+                  let data = try? request(url: url),
+                  let spec = try? CloudMIoTSpec.parse(data: data) else { continue }
+            return spec
+        }
+
         for type in Self.candidateTypes(model: model, profile: profile) {
             for product in Self.candidateProducts(model) {
                 for version in ["1", "2"] {
@@ -838,6 +858,23 @@ final class CloudMIoTSpecClient {
 
         throw CloudMIoTSpecError.notFound(model)
     }
+
+    static func knownInstanceURNs(for model: String) -> [String] {
+        let normalized = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return knownInstances[normalized] ?? []
+    }
+
+    private static let knownInstances: [String: [String]] = [
+        "mijia.light.group3": [
+            "urn:miot-spec-v2:device:light:0000A001:mijia-group3:2:0000C802"
+        ],
+        "miaomiaoce.sensor_ht.t1": [
+            "urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1"
+        ],
+        "yeelink.light.mbulb3": [
+            "urn:miot-spec-v2:device:light:0000A001:yeelink-mbulb3:1:0000C802"
+        ]
+    ]
 
     private func request(url: URL) throws -> Data {
         var request = URLRequest(url: url)
@@ -874,12 +911,13 @@ final class CloudMIoTSpecClient {
         product: String,
         version: String
     ) -> URL? {
+        instanceURL(urn: "urn:miot-spec-v2:device:\(deviceType):\(typeCode):\(product):\(version)")
+    }
+
+    private static func instanceURL(urn: String) -> URL? {
         var components = URLComponents(string: "https://miot-spec.org/miot-spec-v2/instance")
         components?.queryItems = [
-            URLQueryItem(
-                name: "type",
-                value: "urn:miot-spec-v2:device:\(deviceType):\(typeCode):\(product):\(version)"
-            )
+            URLQueryItem(name: "type", value: urn)
         ]
         return components?.url
     }
@@ -915,6 +953,14 @@ final class CloudMIoTSpecClient {
         model: String,
         profile: DeviceProfile
     ) -> [(name: String, code: String)] {
+        let normalized = model.lowercased()
+        if normalized.contains("sensor_ht")
+            || normalized.contains("sensor-ht")
+            || normalized.contains("temperature")
+            || normalized.contains("humidity") {
+            return [("temperature-humidity-sensor", "0000A00A")]
+        }
+
         switch profile {
         case .airCompanion, .airCompanionV3, .airCompanionMCN02:
             return [("air-conditioner", "0000A004")]
@@ -926,7 +972,6 @@ final class CloudMIoTSpecClient {
         case .wifiSpeaker:
             return [("speaker", "0000A015")]
         case .automatic, .genericMiot:
-            let normalized = model.lowercased()
             if normalized.contains("aircondition") || normalized.contains("airc.") {
                 return [("air-conditioner", "0000A004")]
             }
