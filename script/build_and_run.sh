@@ -76,6 +76,7 @@ if [[ ! -x "$MIIO_ENV/bin/miiocli" ]]; then
   exit 1
 fi
 mkdir -p "$MIIO_RUNTIME"
+cp "$ROOT_DIR/Resources/miot-catalog.json.zlib" "$APP_RESOURCES/miot-catalog.json.zlib"
 cp -R "$MIIO_ENV/lib/python3.9/site-packages" "$MIIO_RUNTIME/site-packages"
 cp "$MIIO_ENV/bin/miiocli" "$MIIO_RUNTIME/miiocli"
 cp "$ROOT_DIR/Resources/miiocli-run" "$MIIO_RUNTIME/miiocli-run"

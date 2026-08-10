@@ -2,6 +2,44 @@ import XCTest
 @testable import MijiaLocal
 
 final class CloudMIoTSpecTests: XCTestCase {
+    func testParsesMIoTCatalogFixture() throws {
+        let catalogData = Data(base64Encoded: miotCatalogFixtureBase64)!
+        let entries = try MIoTCatalog.entries(fromCatalogData: catalogData)
+
+        XCTAssertEqual(
+            entries["sample.light.v1"],
+            ["urn:miot-spec-v2:device:light:0000A001:sample-light:1"]
+        )
+    }
+
+    func testBundledMIoTCatalogContainsReleasedModels() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let catalogURL = root.appendingPathComponent("Resources/miot-catalog.json.zlib")
+        let catalogData = try Data(contentsOf: catalogURL)
+        let entries = try MIoTCatalog.entries(fromCatalogData: catalogData)
+
+        XCTAssertGreaterThan(entries.count, 10_000)
+        XCTAssertNotNil(entries["mijia.light.group3"])
+        XCTAssertNotNil(entries["miaomiaoce.sensor_ht.t1"])
+        XCTAssertNotNil(entries["yeelink.light.mbulb3"])
+
+        let groupSpec = try XCTUnwrap(
+            try MIoTCatalog.spec(for: "mijia.light.group3", fromCatalogData: catalogData)
+        )
+        XCTAssertEqual(groupSpec.deviceType, "light")
+        XCTAssertTrue(groupSpec.capabilities.contains(.brightness))
+        XCTAssertTrue(groupSpec.capabilities.contains(.colorTemperature))
+
+        let sensorSpec = try XCTUnwrap(
+            try MIoTCatalog.spec(for: "miaomiaoce.sensor_ht.t1", fromCatalogData: catalogData)
+        )
+        XCTAssertEqual(sensorSpec.deviceType, "temperature-humidity-sensor")
+        XCTAssertNotNil(sensorSpec.property(named: ["relative-humidity"]))
+    }
+
     func testKnownModelsResolvePublishedInstanceURNs() {
         XCTAssertEqual(
             CloudMIoTSpecClient.knownInstanceURNs(for: "mijia.light.group3"),
@@ -174,6 +212,10 @@ final class CloudMIoTSpecTests: XCTestCase {
         }
       ]
     }
+    """
+
+    private let miotCatalogFixtureBase64 = """
+    TU1Nb8IgGP4vnK0DjW7h1nQz0VqTFdPFLDsgEPtGKG1hrGj87+v0suf2fF+RE7UyvFK9A9sgSiYIGud5I5RD9POKjJVKI4ocN61WUw2n2k8DQRPkY6tG47tvqAHrE9cqkYQZlSqAUPSepHhEijGhj37yUP/q4d+lB6PGU9PeWcujtlyO2x05dB0b1tVxw3KY5+6l312yp3LLFuu9PPjieZMzNt/u35YkOl1cIgzFKc3Kn+L1fRlg2MWsWZUScqjPdsHEhy3ZajacdYWPGU7R7ev2Cw==
     """
 
     private let temperatureHumiditySensorJSON = """

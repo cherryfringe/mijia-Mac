@@ -8,9 +8,18 @@
 - 对有型号的设备，按云端返回的型号读取公开 MIoT-Spec-V2 实例，动态决定真实的属性 `siid/piid`、值域和动作 `aiid`；
 - 空调伴侣、插座、灯具和 Wi-Fi 音箱优先通过通用 MIoT 适配层读取状态和控制，控制命令仍经米家云端 `/app/v2/miotspec/prop/get`、`prop/set` 或 `action` 执行；
 - MCN02 仍保留已核对的专用值域测试，避免模式、温度、风速之间发生字段串用；
+- App 内置 released MIoT 型号目录，登录后优先从本地目录分析型号和属性；型号库由 script/update_miot_catalog.py 从官方实例清单更新，在线元数据仅作为回退；
 - 型号分析会优先命中已核对的完整公开 MIoT URN（包括产品版本后缀），再使用通用候选规则；找不到该型号的公开 MIoT 实例，或云端属性/动作未公开时，设备仍可显示，但不会发送旧的本地、猜测或未经核对的命令；这类设备后续只能通过真实可用的本地 token、厂商专用云端接口，或 Home Assistant/Matter/HomeKit 等桥接方式另行适配；
 - 刷新由用户手动触发，暂不启用 10 秒自动刷新；
 - WidgetKit 小组件留到下一阶段。
+
+### 更新内置 MIoT 型号库
+
+型号库是公开的设备功能定义，不包含任何米家账号、密码、token 或设备状态。需要更新时运行：
+
+    python3 script/update_miot_catalog.py
+
+生成的 Resources/miot-catalog.json.zlib 会在构建时随 App 一起打包。App 会优先使用本地目录；本地目录没有该型号时，才尝试在线读取公开 MIoT 实例。
 
 ## 运行
 

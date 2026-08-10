@@ -827,6 +827,19 @@ final class CloudMIoTSpecClient {
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isEmpty else { throw CloudMIoTSpecError.missingModel }
 
+        // Prefer the bundled released catalog. This makes model analysis
+        // independent of the public metadata endpoint during login and lets
+        // accounts containing previously unseen models use the same generic
+        // property/action mapping.
+        do {
+            if let spec = try MIoTCatalog.shared.spec(for: model) {
+                return spec
+            }
+        } catch {
+            // A damaged or outdated catalog must not block the online
+            // fallback. The cloud transport still uses the exact parsed URN.
+        }
+
         // Some published MIoT instances contain a product revision suffix
         // after the version (for example :0000C802). The old heuristic only
         // tried the shorter URN and incorrectly reported these models as
